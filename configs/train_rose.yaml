@@ -1,0 +1,67 @@
+# ROSE training config (paper-aligned)
+# arXiv:2508.18633v1 (NeurIPS 2025)
+
+output_dir: outputs/rose_train
+
+model:
+  # Base Wan2.1-Fun-1.3B-InP checkpoint (provides VAE / T5 / CLIP / scheduler).
+  pretrained_model_name_or_path: models/Wan2.1-Fun-1.3B-InP
+  # If you want to resume from a pre-finetuned transformer (e.g. the released
+  # ROSE transformer weights under `weights/transformer`), set this; otherwise
+  # leave null to use the InP base.
+  pretrained_transformer_path: null
+  config_path: configs/wan2.1/wan_civitai.yaml
+
+  dmp:
+    # Block indices to tap for the difference-mask predictor. The released
+    # WanTransformer3DModel exposes mid-features at these layers.
+    selected_layers: [5, 15, 25]
+    hidden_dim: 256
+
+data:
+  # JSON list of { unedited, masked, edited, [text] } produced by
+  # scripts/build_rose_index.py.
+  ann_path: /data8-hdd/zliao/data/ROSE-Dataset/video_dataset_index.json
+  data_root: null
+  # 720x480 @ 81 frames matches the paper; lower to fit smaller GPUs.
+  sample_size: [480, 720]
+  sample_n_frames: 81
+  sample_stride: 1
+  text_drop_ratio: 1.0       # paper trains with null prompts
+  text_max_length: 512
+  mask_aug_prob: 0.6         # apply one of original/point/bbox/dilate/erode
+  diff_threshold: 0.09       # |unedited-edited| threshold for DMP GT
+
+train:
+  seed: 42
+  batch_size: 4
+  num_workers: 8                # 视频解码并行度，提高吞吐
+  gradient_accumulation_steps: 1
+  gradient_checkpointing: True # 80GB卡显存富余时关掉，单步约快 1.5-2x
+  mixed_precision: bf16
+  report_to: tensorboard
+
+  lr: 2.0e-5
+  lr_scheduler: constant_with_warmup
+  lr_warmup_steps: 500
+  adam_beta1: 0.9
+  adam_beta2: 0.999
+  adam_weight_decay: 1.0e-2
+  adam_epsilon: 1.0e-8
+  max_grad_norm: 1.0
+
+  # Flow-matching sampling density (logit-normal as in SD3 / Wan recipe)
+  logit_mean: 0.0
+  logit_std: 1.0
+
+  # Weight on the auxiliary DMP loss.
+  lambda_dmp: 0.5
+
+  max_train_steps: 20000
+  log_every: 50
+  save_every: 2000
+
+  # Debug visualization cadence (set 0 to disable each)
+  viz_every: 10          # cheap-ish: DMP pred-vs-gt PNG grid
+  video_viz_every: 20   # expensive: VAE-decoded x0-pred vs GT GIF
+  viz_max_samples: 1      # how many samples per batch to render
